@@ -13,6 +13,7 @@ import {
   ListTodo,
   LogOut,
   X,
+  Truck,
 } from "lucide-react";
 
 const ENLACES = [
@@ -35,7 +36,7 @@ const ENLACES = [
     ruta: "/dashboard/egresos",
     icono: ReceiptText,
     roles: ["ADMIN"],
-    habilitado: false,
+    habilitado: true,
   },
   {
     nombre: "Inventario",
@@ -65,6 +66,14 @@ const ENLACES = [
     roles: ["ADMIN", "EMPLEADO"],
     habilitado: true,
   },
+  {
+    nombre: "Proveedores",
+    ruta: "/dashboard/proveedores",
+    icono: Truck,
+    roles: ["ADMIN"],
+    habilitado: true,
+  },
+
   {
     nombre: "Usuarios",
     ruta: "/dashboard/usuarios",
