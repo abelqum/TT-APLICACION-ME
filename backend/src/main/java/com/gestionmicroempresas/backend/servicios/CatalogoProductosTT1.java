@@ -1,4 +1,3 @@
-
 package com.gestionmicroempresas.backend.servicios;
 
 import com.gestionmicroempresas.backend.dto.SolicitudDetalleIngreso;
@@ -20,27 +19,73 @@ public final class CatalogoProductosTT1 {
     ) {
     }
 
-    private static final Map<String, Producto> CATALOGO =
-            Map.of(
-                    "MAR-001", new Producto(
-                            "Martillo",
-                            "PIEZA",
-                            new BigDecimal("50.00"),
-                            new BigDecimal("0.16")
-                    ),
-                    "ESC-001", new Producto(
-                            "Escoba",
-                            "PIEZA",
-                            new BigDecimal("80.00"),
-                            new BigDecimal("0.16")
-                    ),
-                    "CLA-001", new Producto(
-                            "Caja de clavos",
-                            "CAJA",
-                            new BigDecimal("20.00"),
-                            new BigDecimal("0.16")
-                    )
-            );
+    private static final BigDecimal IVA_16 = new BigDecimal("0.16");
+
+    private static final Map<String, Producto> CATALOGO = Map.ofEntries(
+            // Catálogo sincronizado con el prototipo de Inventario (datosPruebaTT1.js)
+            Map.entry("BOM-501", new Producto(
+                    "Bomba neumática para aceite 5:1",
+                    "PIEZA",
+                    new BigDecimal("4890.00"),
+                    IVA_16
+            )),
+            Map.entry("MAN-015", new Producto(
+                    "Manguera hidráulica alta presión 1/2 pulg.",
+                    "PIEZA",
+                    new BigDecimal("1350.00"),
+                    IVA_16
+            )),
+            Map.entry("COP-024", new Producto(
+                    "Cople rápido de acero galvanizado",
+                    "PIEZA",
+                    new BigDecimal("125.00"),
+                    IVA_16
+            )),
+            Map.entry("PIS-310", new Producto(
+                    "Pistola despachadora digital con medidor",
+                    "PIEZA",
+                    new BigDecimal("3950.00"),
+                    IVA_16
+            )),
+            Map.entry("SEL-090", new Producto(
+                    "Juego de empaques y sellos Viton",
+                    "JUEGO",
+                    new BigDecimal("360.00"),
+                    IVA_16
+            )),
+            Map.entry("VAL-880", new Producto(
+                    "Válvula reguladora de presión con manómetro (Nuevo)",
+                    "PIEZA",
+                    new BigDecimal("680.00"),
+                    IVA_16
+            )),
+            Map.entry("KIT-LUB-01", new Producto(
+                    "Kit completo de despacho de aceite para taller",
+                    "KIT",
+                    new BigDecimal("9990.00"),
+                    IVA_16
+            )),
+
+            // Artículos base anteriores (compatibilidad con ingresos ya guardados)
+            Map.entry("MAR-001", new Producto(
+                    "Martillo",
+                    "PIEZA",
+                    new BigDecimal("50.00"),
+                    IVA_16
+            )),
+            Map.entry("ESC-001", new Producto(
+                    "Escoba",
+                    "PIEZA",
+                    new BigDecimal("80.00"),
+                    IVA_16
+            )),
+            Map.entry("CLA-001", new Producto(
+                    "Caja de clavos",
+                    "CAJA",
+                    new BigDecimal("20.00"),
+                    IVA_16
+            ))
+    );
 
     public static void validarProducto(
             SolicitudDetalleIngreso detalle

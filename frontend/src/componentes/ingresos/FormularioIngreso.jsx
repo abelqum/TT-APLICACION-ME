@@ -16,9 +16,11 @@ import {
   FileText,
 } from "lucide-react";
 
+import ModalEscanerQr from "@/componentes/comun/ModalEscanerQr";
 import BuscadorClientes from "@/componentes/ingresos/BuscadorClientes";
 
 import { servicioIngresos } from "@/servicios/servicioIngresos";
+import { obtenerCatalogoVentasTT1 } from "@/lib/datosPruebaTT1";
 
 import {
   mostrarMensajeGestion,
@@ -26,36 +28,12 @@ import {
 } from "@/lib/alertas";
 
 // ==========================================
-// PRODUCTOS DE DEMOSTRACION PARA TT1
+// CATALOGO COMPARTIDO CON INVENTARIO (TT1)
 // ==========================================
 
-// En TT2 se reemplazarán por el catálogo
-// del módulo de Inventario.
+// En TT2 se consultará desde la API real de Inventario.
 // Sus precios finales ya incluyen IVA.
-
-const PRODUCTOS_DEMO = [
-  {
-    claveArticulo: "MAR-001",
-    concepto: "Martillo",
-    unidadMedida: "PIEZA",
-    precioUnitario: "50.00",
-    tasaIva: "0.16",
-  },
-  {
-    claveArticulo: "ESC-001",
-    concepto: "Escoba",
-    unidadMedida: "PIEZA",
-    precioUnitario: "80.00",
-    tasaIva: "0.16",
-  },
-  {
-    claveArticulo: "CLA-001",
-    concepto: "Caja de clavos",
-    unidadMedida: "CAJA",
-    precioUnitario: "20.00",
-    tasaIva: "0.16",
-  },
-];
+const PRODUCTOS_DEMO = obtenerCatalogoVentasTT1();
 
 const SERVICIO_INICIAL = {
   concepto: "",
@@ -175,6 +153,8 @@ export default function FormularioIngreso({ alRegistrar, alCancelar }) {
 
   const [productoSeleccionado, setProductoSeleccionado] = useState("");
 
+  const [escanerAbierto, setEscanerAbierto] = useState(false);
+
   const [servicio, setServicio] = useState(SERVICIO_INICIAL);
 
   // ========================================
@@ -273,6 +253,28 @@ export default function FormularioIngreso({ alRegistrar, alCancelar }) {
     if (producto) {
       agregarProducto(producto);
     }
+  }
+
+  function manejarLecturaQr(codigo) {
+    const producto = PRODUCTOS_DEMO.find(
+      (item) =>
+        item.codigoQr.toUpperCase() === codigo ||
+        item.claveArticulo.toUpperCase() === codigo,
+    );
+
+    if (!producto) {
+      return {
+        ok: false,
+        mensaje: `El código "${codigo}" no pertenece al catálogo de productos.`,
+      };
+    }
+
+    agregarProducto(producto);
+
+    return {
+      ok: true,
+      mensaje: `Agregado a la orden: ${producto.concepto} (+1)`,
+    };
   }
 
   // ========================================
@@ -502,6 +504,10 @@ export default function FormularioIngreso({ alRegistrar, alCancelar }) {
       aria-labelledby="titulo-nuevo-ingreso"
       onCancel={(evento) => {
         evento.preventDefault();
+        if (escanerAbierto) {
+          setEscanerAbierto(false);
+          return;
+        }
         cerrar();
       }}
       className="m-auto max-h-[94dvh] w-[min(96vw,1020px)] rounded-2xl border-0 bg-white p-0 text-slate-900 shadow-2xl backdrop:bg-slate-950/60"
@@ -615,7 +621,7 @@ export default function FormularioIngreso({ alRegistrar, alCancelar }) {
                   </div>
                 )}
 
-                {/* SELECTOR */}
+                {/* SELECTOR Y ESCANER QR */}
 
                 <div className="flex flex-wrap gap-2">
                   <select
@@ -633,9 +639,7 @@ export default function FormularioIngreso({ alRegistrar, alCancelar }) {
                         value={producto.claveArticulo}
                       >
                         {producto.concepto}
-
                         {" · "}
-
                         {producto.claveArticulo}
                       </option>
                     ))}
@@ -653,23 +657,18 @@ export default function FormularioIngreso({ alRegistrar, alCancelar }) {
 
                   <button
                     type="button"
-                    onClick={() =>
-                      mostrarMensajeGestion(
-                        "Escáner QR",
-                        "Se conectará al Inventario real en TT2.",
-                        "info",
-                      )
-                    }
-                    className="flex items-center gap-2 rounded-lg border px-4 py-3 text-sm"
+                    onClick={() => setEscanerAbierto(true)}
+                    className="flex items-center gap-2 rounded-lg bg-slate-900 px-4 py-3 text-sm font-bold text-white transition hover:bg-slate-800"
                   >
                     <ScanLine size={17} />
-                    QR
+                    Escanear QR
                   </button>
                 </div>
 
                 <p className="text-xs text-amber-700">
-                  Precios no editables, de demostración en TT1. No se descuenta
-                  inventario.
+                  Catálogo sincronizado con el prototipo de Inventario (TT1). El
+                  descuento automático de existencias en PostgreSQL se integrará
+                  en TT2.
                 </p>
               </div>
             ) : (
@@ -771,7 +770,7 @@ export default function FormularioIngreso({ alRegistrar, alCancelar }) {
 
             {carrito.length === 0 ? (
               <p className="rounded-xl bg-slate-50 p-7 text-center text-sm text-slate-500">
-                Agrega un producto o servicio
+                Agrega un producto, escanea un código QR o captura un servicio
               </p>
             ) : (
               <div className="overflow-x-auto rounded-xl border border-slate-200">
@@ -1109,6 +1108,15 @@ export default function FormularioIngreso({ alRegistrar, alCancelar }) {
           </div>
         </footer>
       </form>
+
+      {escanerAbierto && (
+        <ModalEscanerQr
+          titulo="Escanear productos para la venta"
+          subtitulo="Apunta la cámara al QR de cada artículo; puedes escanear varios seguidos y presionar Terminar."
+          alCerrar={() => setEscanerAbierto(false)}
+          alLeerCodigo={manejarLecturaQr}
+        />
+      )}
     </dialog>
   );
 }

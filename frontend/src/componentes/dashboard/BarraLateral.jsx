@@ -20,7 +20,7 @@ const ENLACES = [
   {
     nombre: "Inicio",
     ruta: "/dashboard",
-    icono: LayoutDashboard,
+    icono: LayoutDashboard, // conserva el icono que ya tengas importado
     roles: ["ADMIN", "EMPLEADO"],
     habilitado: true,
   },
@@ -43,27 +43,27 @@ const ENLACES = [
     ruta: "/dashboard/inventario",
     icono: Boxes,
     roles: ["ADMIN", "EMPLEADO"],
-    habilitado: false,
+    habilitado: true,
   },
   {
     nombre: "Viáticos",
     ruta: "/dashboard/viaticos",
     icono: Plane,
     roles: ["ADMIN", "EMPLEADO"],
-    habilitado: false,
+    habilitado: true,
   },
   {
     nombre: "Tareas",
     ruta: "/dashboard/tareas",
     icono: ListTodo,
     roles: ["ADMIN", "EMPLEADO"],
-    habilitado: false,
+    habilitado: true,
   },
   {
     nombre: "Clientes",
     ruta: "/dashboard/clientes",
     icono: UserRound,
-    roles: ["ADMIN", "EMPLEADO"],
+    roles: ["ADMIN", "EMPLEADO"], // si decides dejarlo solo para ADMIN, quita "EMPLEADO"
     habilitado: true,
   },
   {
@@ -73,7 +73,6 @@ const ENLACES = [
     roles: ["ADMIN"],
     habilitado: true,
   },
-
   {
     nombre: "Usuarios",
     ruta: "/dashboard/usuarios",
