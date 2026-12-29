@@ -31,7 +31,7 @@ export default function CampoContrasena({
           onChange={(evento) => alCambiar(evento.target.value)}
           autoComplete={autocompletar}
           minLength={longitudMinima}
-          maxLength={128}
+          maxLength={72}
           required
           disabled={deshabilitado}
           className="w-full rounded-lg border-2 border-slate-200 bg-slate-50 p-3 pr-12 text-slate-900 outline-none focus:border-blue-700"

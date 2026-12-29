@@ -1,22 +1,19 @@
-
 package com.gestionmicroempresas.backend.servicios;
 
 import com.gestionmicroempresas.backend.dto.*;
 import com.gestionmicroempresas.backend.entidades.*;
 import com.gestionmicroempresas.backend.repositorios.*;
+import com.gestionmicroempresas.backend.seguridad.UsuarioAutenticado;
 
 import org.springframework.http.HttpStatus;
-import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-
 import java.time.LocalDate;
 import java.time.ZoneId;
-
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -53,27 +50,21 @@ public class IngresosEdicionServicio {
 
     @Transactional
     public RespuestaIngreso actualizar(
-            Jwt jwt,
+            UsuarioAutenticado usuario,
             Long ingresoId,
             SolicitudIngreso solicitud
     ) {
 
-        Long empresaId = contexto
-                .obtenerUsuario(jwt)
-                .getEmpresa()
-                .getId();
+        contexto.exigirAdministrador(usuario);
 
-        Ingreso ingreso = buscarIngreso(
-                empresaId,
-                ingresoId
-        );
+        Long empresaId = contexto.obtenerEmpresaId(usuario);
+
+        Ingreso ingreso = buscarIngreso(empresaId, ingresoId);
 
         comprobarEditable(ingreso);
         validarOperacion(solicitud);
 
-        // ======================================
         // CLIENTE
-        // ======================================
 
         Cliente cliente = null;
 
@@ -98,9 +89,7 @@ public class IngresosEdicionServicio {
             }
         }
 
-        // ======================================
         // DETALLES ANTERIORES
-        // ======================================
 
         List<DetalleIngreso> anteriores = detalles
                 .findAllByEmpresa_IdAndIngreso_IdOrderByIdAsc(
@@ -110,64 +99,45 @@ public class IngresosEdicionServicio {
 
         List<Linea> calculadas = new ArrayList<>();
 
-        BigDecimal subtotal =
-                BigDecimal.ZERO.setScale(2);
-
-        BigDecimal iva =
-                BigDecimal.ZERO.setScale(2);
-
-        BigDecimal total =
-                BigDecimal.ZERO.setScale(2);
+        BigDecimal subtotal = BigDecimal.ZERO.setScale(2);
+        BigDecimal iva = BigDecimal.ZERO.setScale(2);
+        BigDecimal total = BigDecimal.ZERO.setScale(2);
 
         boolean contieneProductos = false;
 
-        // ======================================
         // CALCULAR CONCEPTOS
-        // ======================================
 
-        for (SolicitudDetalleIngreso dato
-                : solicitud.detalles()) {
+        for (SolicitudDetalleIngreso dato : solicitud.detalles()) {
 
-            if (dato.tipoConcepto()
-                    == TipoConceptoIngreso.PRODUCTO) {
+            if (dato.tipoConcepto() == TipoConceptoIngreso.PRODUCTO) {
 
                 contieneProductos = true;
 
-                // Los productos existentes pueden
-                // conservar su precio historico.
+                // Los productos existentes pueden conservar su precio historico.
 
                 boolean productoConservado = anteriores
                         .stream()
                         .anyMatch(original ->
-                                original.getTipoConcepto()
-                                        == TipoConceptoIngreso.PRODUCTO
-
+                                original.getTipoConcepto() == TipoConceptoIngreso.PRODUCTO
                                         && Objects.equals(
                                         original.getClaveArticulo(),
                                         limpiar(dato.claveArticulo())
                                 )
-
                                         && original.getConcepto().equals(
                                         dato.concepto().trim()
                                 )
-
                                         && original.getUnidadMedida().equals(
                                         dato.unidadMedida().trim()
                                 )
-
-                                        && original.getPrecioUnitario()
-                                        .compareTo(
-                                                dato.precioUnitario()
-                                        ) == 0
-
-                                        && original.getTasaIva()
-                                        .compareTo(
-                                                dato.tasaIva()
-                                        ) == 0
+                                        && original.getPrecioUnitario().compareTo(
+                                        dato.precioUnitario()
+                                ) == 0
+                                        && original.getTasaIva().compareTo(
+                                        dato.tasaIva()
+                                ) == 0
                         );
 
-                // Un producto NUEVO debe pertenecer
-                // al catalogo fijo del prototipo TT1.
+                // Un producto NUEVO debe pertenecer al catalogo fijo del prototipo TT1.
 
                 if (!productoConservado) {
                     CatalogoProductosTT1.validarProducto(dato);
@@ -178,10 +148,7 @@ public class IngresosEdicionServicio {
 
             BigDecimal totalLinea = dato.cantidad()
                     .multiply(dato.precioUnitario())
-                    .setScale(
-                            2,
-                            RoundingMode.HALF_UP
-                    );
+                    .setScale(2, RoundingMode.HALF_UP);
 
             if (
                     totalLinea.signum() <= 0
@@ -198,16 +165,10 @@ public class IngresosEdicionServicio {
                     RoundingMode.HALF_UP
             );
 
-            BigDecimal ivaLinea =
-                    totalLinea.subtract(subtotalLinea);
+            BigDecimal ivaLinea = totalLinea.subtract(subtotalLinea);
 
             calculadas.add(
-                    new Linea(
-                            dato,
-                            subtotalLinea,
-                            ivaLinea,
-                            totalLinea
-                    )
+                    new Linea(dato, subtotalLinea, ivaLinea, totalLinea)
             );
 
             subtotal = subtotal.add(subtotalLinea);
@@ -226,10 +187,7 @@ public class IngresosEdicionServicio {
             );
         }
 
-        // ======================================
         // FECHAS
-        // ======================================
-
         // Venta normal: conserva su fecha historica.
         // Factura: permite corregir la fecha.
 
@@ -245,9 +203,7 @@ public class IngresosEdicionServicio {
                 : ingreso.getFechaPago()
         );
 
-        // ======================================
         // ACTUALIZAR ENCABEZADO
-        // ======================================
 
         ingreso.actualizarDatos(
                 cliente,
@@ -267,31 +223,22 @@ public class IngresosEdicionServicio {
 
         ingresos.saveAndFlush(ingreso);
 
-        // ======================================
         // REEMPLAZAR DETALLES
-        // ======================================
 
-        detalles.eliminarPorIngreso(
-                empresaId,
-                ingresoId
-        );
+        detalles.eliminarPorIngreso(empresaId, ingresoId);
 
-        List<DetalleIngreso> nuevos =
-                new ArrayList<>();
+        List<DetalleIngreso> nuevos = new ArrayList<>();
 
         for (Linea linea : calculadas) {
 
-            SolicitudDetalleIngreso dato =
-                    linea.solicitud();
+            SolicitudDetalleIngreso dato = linea.solicitud();
 
             nuevos.add(
                     new DetalleIngreso(
                             ingreso.getEmpresa(),
                             ingreso,
-
                             // Inventario aun no existe.
                             null,
-
                             dato.tipoConcepto(),
                             limpiar(dato.claveArticulo()),
                             dato.concepto().trim(),
@@ -299,7 +246,6 @@ public class IngresosEdicionServicio {
                             dato.cantidad(),
                             dato.precioUnitario(),
                             dato.tasaIva(),
-
                             linea.subtotal(),
                             linea.iva(),
                             linea.total()
@@ -310,10 +256,7 @@ public class IngresosEdicionServicio {
         List<DetalleIngreso> guardados =
                 detalles.saveAllAndFlush(nuevos);
 
-        return construirRespuesta(
-                ingreso,
-                guardados
-        );
+        return construirRespuesta(ingreso, guardados);
     }
 
     // ==========================================
@@ -322,19 +265,15 @@ public class IngresosEdicionServicio {
 
     @Transactional
     public RespuestaIngreso cancelar(
-            Jwt jwt,
+            UsuarioAutenticado usuario,
             Long ingresoId
     ) {
 
-        Long empresaId = contexto
-                .obtenerUsuario(jwt)
-                .getEmpresa()
-                .getId();
+        contexto.exigirAdministrador(usuario);
 
-        Ingreso ingreso = buscarIngreso(
-                empresaId,
-                ingresoId
-        );
+        Long empresaId = contexto.obtenerEmpresaId(usuario);
+
+        Ingreso ingreso = buscarIngreso(empresaId, ingresoId);
 
         comprobarEditable(ingreso);
 
@@ -348,10 +287,7 @@ public class IngresosEdicionServicio {
                         ingresoId
                 );
 
-        return construirRespuesta(
-                ingreso,
-                conceptos
-        );
+        return construirRespuesta(ingreso, conceptos);
     }
 
     // ==========================================
@@ -362,12 +298,8 @@ public class IngresosEdicionServicio {
             Long empresaId,
             Long ingresoId
     ) {
-
         return ingresos
-                .findByIdAndEmpresa_Id(
-                        ingresoId,
-                        empresaId
-                )
+                .findByIdAndEmpresa_Id(ingresoId, empresaId)
                 .orElseThrow(
                         () -> new ResponseStatusException(
                                 HttpStatus.NOT_FOUND,
@@ -380,14 +312,9 @@ public class IngresosEdicionServicio {
     // REGLAS DE MODIFICACION
     // ==========================================
 
-    private void comprobarEditable(
-            Ingreso ingreso
-    ) {
+    private void comprobarEditable(Ingreso ingreso) {
 
-        if (
-                ingreso.getEstado()
-                        == EstadoIngreso.CANCELADO
-        ) {
+        if (ingreso.getEstado() == EstadoIngreso.CANCELADO) {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
                     "Un ingreso cancelado no puede modificarse."
@@ -410,9 +337,7 @@ public class IngresosEdicionServicio {
     // VALIDAR PAGO Y FACTURA
     // ==========================================
 
-    private void validarOperacion(
-            SolicitudIngreso solicitud
-    ) {
+    private void validarOperacion(SolicitudIngreso solicitud) {
 
         if (solicitud.estadoPago() == null) {
             throw new IllegalArgumentException(
@@ -444,8 +369,7 @@ public class IngresosEdicionServicio {
                     solicitud.clienteId() != null
                             || limpiar(solicitud.numeroFactura()) != null
                             || limpiar(solicitud.uuidFiscal()) != null
-                            || solicitud.estadoPago()
-                            != EstadoPagoIngreso.PAGADO
+                            || solicitud.estadoPago() != EstadoPagoIngreso.PAGADO
             ) {
                 throw new IllegalArgumentException(
                         "Sin factura debe registrarse como " +
@@ -493,20 +417,15 @@ public class IngresosEdicionServicio {
             Ingreso ingreso,
             List<DetalleIngreso> conceptos
     ) {
-
         return new RespuestaIngreso(
                 ResumenIngreso.desde(ingreso),
-
                 conceptos.stream()
                         .map(RespuestaDetalleIngreso::desde)
                         .toList()
         );
     }
 
-    private String limpiar(
-            String valor
-    ) {
-
+    private String limpiar(String valor) {
         return valor == null || valor.isBlank()
                 ? null
                 : valor.trim();

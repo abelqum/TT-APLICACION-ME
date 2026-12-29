@@ -1,8 +1,8 @@
-
 package com.gestionmicroempresas.backend.controladores;
 
 import com.gestionmicroempresas.backend.dto.RespuestaCliente;
 import com.gestionmicroempresas.backend.dto.SolicitudCliente;
+import com.gestionmicroempresas.backend.seguridad.UsuarioAutenticado;
 import com.gestionmicroempresas.backend.servicios.ClientesServicio;
 
 import jakarta.validation.Valid;
@@ -11,7 +11,6 @@ import org.springframework.data.domain.Page;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -28,13 +27,13 @@ public class ClientesControlador {
 
     @PostMapping
     public ResponseEntity<RespuestaCliente> registrarCliente(
-            @AuthenticationPrincipal Jwt jwt,
+            @AuthenticationPrincipal UsuarioAutenticado usuario,
             @Valid @RequestBody SolicitudCliente solicitud
     ) {
 
         RespuestaCliente cliente =
                 clientesServicio.registrarCliente(
-                        jwt,
+                        usuario,
                         solicitud
                 );
 
@@ -45,7 +44,7 @@ public class ClientesControlador {
 
     @GetMapping
     public ResponseEntity<Page<RespuestaCliente>> listarClientes(
-            @AuthenticationPrincipal Jwt jwt,
+            @AuthenticationPrincipal UsuarioAutenticado usuario,
 
             @RequestParam(
                     name = "buscar",
@@ -68,7 +67,7 @@ public class ClientesControlador {
 
         return ResponseEntity.ok(
                 clientesServicio.listarClientes(
-                        jwt,
+                        usuario,
                         buscar,
                         pagina,
                         tamano

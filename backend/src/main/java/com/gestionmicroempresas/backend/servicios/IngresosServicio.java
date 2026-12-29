@@ -1,26 +1,21 @@
-
 package com.gestionmicroempresas.backend.servicios;
 
 import com.gestionmicroempresas.backend.dto.*;
 import com.gestionmicroempresas.backend.entidades.*;
 import com.gestionmicroempresas.backend.repositorios.*;
+import com.gestionmicroempresas.backend.seguridad.UsuarioAutenticado;
 
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
-
 import org.springframework.http.HttpStatus;
-import org.springframework.security.oauth2.jwt.Jwt;
-
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-
 import java.time.LocalDate;
 import java.time.ZoneId;
-
 import java.util.ArrayList;
 import java.util.List;
 
@@ -56,18 +51,22 @@ public class IngresosServicio {
 
     @Transactional
     public RespuestaIngreso registrarIngreso(
-            Jwt jwt,
+            UsuarioAutenticado usuarioAutenticado,
             SolicitudIngreso solicitud
     ) {
 
-        // 1. Obtener usuario y empresa autenticados.
+        // 1. Verificar permisos y obtener referencias de empresa y usuario.
 
-        Usuario usuario =
-                contextoEmpresaServicio.obtenerUsuario(jwt);
+        contextoEmpresaServicio.exigirAdministrador(usuarioAutenticado);
 
-        Empresa empresa = usuario.getEmpresa();
+        Empresa empresa = contextoEmpresaServicio
+                .obtenerReferenciaEmpresa(usuarioAutenticado);
 
-        Long empresaId = empresa.getId();
+        Usuario usuario = contextoEmpresaServicio
+                .obtenerReferenciaUsuario(usuarioAutenticado);
+
+        Long empresaId = contextoEmpresaServicio
+                .obtenerEmpresaId(usuarioAutenticado);
 
         // 2. Validar datos de pago y factura.
 
@@ -116,10 +115,11 @@ public class IngresosServicio {
 
         for (SolicitudDetalleIngreso detalle
                 : solicitud.detalles()) {
+
             CatalogoProductosTT1.validarProducto(detalle);
+
             if (detalle.tipoConcepto()
                     == TipoConceptoIngreso.PRODUCTO) {
-
                 contieneProductos = true;
             }
 
@@ -127,10 +127,7 @@ public class IngresosServicio {
 
             BigDecimal total = detalle.cantidad()
                     .multiply(detalle.precioUnitario())
-                    .setScale(
-                            2,
-                            RoundingMode.HALF_UP
-                    );
+                    .setScale(2, RoundingMode.HALF_UP);
 
             if (total.compareTo(BigDecimal.ZERO) <= 0) {
                 throw new IllegalArgumentException(
@@ -162,14 +159,9 @@ public class IngresosServicio {
                     )
             );
 
-            subtotalGeneral =
-                    subtotalGeneral.add(subtotal);
-
-            ivaGeneral =
-                    ivaGeneral.add(iva);
-
-            totalGeneral =
-                    totalGeneral.add(total);
+            subtotalGeneral = subtotalGeneral.add(subtotal);
+            ivaGeneral = ivaGeneral.add(iva);
+            totalGeneral = totalGeneral.add(total);
         }
 
         validarLimite(subtotalGeneral);
@@ -194,17 +186,10 @@ public class IngresosServicio {
         LocalDate fechaPago;
 
         if (!solicitud.tieneFactura()) {
-
             fechaPago = hoy;
-
-        } else if (
-                solicitud.estadoPago() == EstadoPagoIngreso.PAGADO
-        ) {
-
+        } else if (solicitud.estadoPago() == EstadoPagoIngreso.PAGADO) {
             fechaPago = solicitud.fechaPago();
-
         } else {
-
             fechaPago = null;
         }
 
@@ -214,24 +199,17 @@ public class IngresosServicio {
                 empresa,
                 usuario,
                 cliente,
-
                 fecha,
-
                 subtotalGeneral,
                 ivaGeneral,
                 totalGeneral,
-
                 solicitud.estadoPago(),
                 solicitud.metodoPago(),
-
                 solicitud.tieneFactura(),
-
                 limpiar(solicitud.numeroFactura()),
                 limpiar(solicitud.uuidFiscal()),
                 limpiar(solicitud.observaciones()),
-
                 contieneProductos,
-
                 fechaPago
         );
 
@@ -253,20 +231,15 @@ public class IngresosServicio {
             DetalleIngreso detalle = new DetalleIngreso(
                     empresa,
                     ingreso,
-
                     // No existe Inventario en TT1.
                     null,
-
                     dato.tipoConcepto(),
-
                     limpiar(dato.claveArticulo()),
                     dato.concepto().trim(),
                     dato.unidadMedida().trim(),
-
                     dato.cantidad(),
                     dato.precioUnitario(),
                     dato.tasaIva(),
-
                     calculado.subtotal(),
                     calculado.iva(),
                     calculado.total()
@@ -291,13 +264,12 @@ public class IngresosServicio {
 
     @Transactional(readOnly = true)
     public Page<ResumenIngreso> listarIngresos(
-            Jwt jwt,
+            UsuarioAutenticado usuario,
             int pagina,
             int tamano
     ) {
 
-        Usuario usuario =
-                contextoEmpresaServicio.obtenerUsuario(jwt);
+        contextoEmpresaServicio.exigirAdministrador(usuario);
 
         if (pagina < 0) {
             throw new IllegalArgumentException(
@@ -311,7 +283,8 @@ public class IngresosServicio {
             );
         }
 
-        Long empresaId = usuario.getEmpresa().getId();
+        Long empresaId =
+                contextoEmpresaServicio.obtenerEmpresaId(usuario);
 
         Page<Ingreso> ingresos = ingresoRepositorio
                 .findAllByEmpresa_IdOrderByFechaDescIdDesc(
@@ -328,14 +301,14 @@ public class IngresosServicio {
 
     @Transactional(readOnly = true)
     public RespuestaIngreso consultarIngreso(
-            Jwt jwt,
+            UsuarioAutenticado usuario,
             Long ingresoId
     ) {
 
-        Usuario usuario =
-                contextoEmpresaServicio.obtenerUsuario(jwt);
+        contextoEmpresaServicio.exigirAdministrador(usuario);
 
-        Long empresaId = usuario.getEmpresa().getId();
+        Long empresaId =
+                contextoEmpresaServicio.obtenerEmpresaId(usuario);
 
         Ingreso ingreso = ingresoRepositorio
                 .findByIdAndEmpresa_Id(
@@ -367,8 +340,6 @@ public class IngresosServicio {
             SolicitudIngreso solicitud
     ) {
 
-        // Pago completo.
-
         if (
                 solicitud.estadoPago() == EstadoPagoIngreso.PAGADO
                         && solicitud.metodoPago() == null
@@ -377,8 +348,6 @@ public class IngresosServicio {
                     "Selecciona el método de pago."
             );
         }
-
-        // Pago pendiente.
 
         if (
                 solicitud.estadoPago() == EstadoPagoIngreso.PENDIENTE
@@ -395,9 +364,7 @@ public class IngresosServicio {
         String uuidFiscal =
                 limpiar(solicitud.uuidFiscal());
 
-        // ======================================
         // SIN FACTURA
-        // ======================================
 
         if (!solicitud.tieneFactura()) {
 
@@ -411,10 +378,7 @@ public class IngresosServicio {
                 );
             }
 
-            if (
-                    solicitud.estadoPago()
-                            != EstadoPagoIngreso.PAGADO
-            ) {
+            if (solicitud.estadoPago() != EstadoPagoIngreso.PAGADO) {
                 throw new IllegalArgumentException(
                         "Las ventas sin factura se registran como pagadas."
                 );
@@ -423,9 +387,7 @@ public class IngresosServicio {
             return;
         }
 
-        // ======================================
         // CON FACTURA
-        // ======================================
 
         if (solicitud.clienteId() == null) {
             throw new IllegalArgumentException(
@@ -468,10 +430,7 @@ public class IngresosServicio {
     // VALIDACION DEL LIMITE MONETARIO
     // ==========================================
 
-    private void validarLimite(
-            BigDecimal importe
-    ) {
-
+    private void validarLimite(BigDecimal importe) {
         if (importe.compareTo(LIMITE_IMPORTE) > 0) {
             throw new IllegalArgumentException(
                     "El importe supera el límite permitido."
@@ -483,10 +442,7 @@ public class IngresosServicio {
     // LIMPIEZA DE TEXTOS OPCIONALES
     // ==========================================
 
-    private String limpiar(
-            String valor
-    ) {
-
+    private String limpiar(String valor) {
         if (valor == null || valor.isBlank()) {
             return null;
         }
@@ -502,7 +458,6 @@ public class IngresosServicio {
             Ingreso ingreso,
             List<DetalleIngreso> detalles
     ) {
-
         List<RespuestaDetalleIngreso> respuestas =
                 detalles.stream()
                         .map(RespuestaDetalleIngreso::desde)

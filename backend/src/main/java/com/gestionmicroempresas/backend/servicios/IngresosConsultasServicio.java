@@ -1,13 +1,12 @@
-
 package com.gestionmicroempresas.backend.servicios;
 
 import com.gestionmicroempresas.backend.dto.*;
 import com.gestionmicroempresas.backend.entidades.*;
 import com.gestionmicroempresas.backend.repositorios.IngresoRepositorio;
+import com.gestionmicroempresas.backend.seguridad.UsuarioAutenticado;
 
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.Tuple;
-
 import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.CriteriaQuery;
 import jakarta.persistence.criteria.Expression;
@@ -18,10 +17,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
-
 import org.springframework.http.HttpStatus;
-import org.springframework.security.oauth2.jwt.Jwt;
-
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
@@ -53,12 +49,9 @@ public class IngresosConsultasServicio {
         this.entidad = entidad;
     }
 
-    private Long empresaId(Jwt jwt) {
-
-        return contexto
-                .obtenerUsuario(jwt)
-                .getEmpresa()
-                .getId();
+    private Long empresaId(UsuarioAutenticado usuario) {
+        contexto.exigirAdministrador(usuario);
+        return contexto.obtenerEmpresaId(usuario);
     }
 
     // ==========================================
@@ -67,34 +60,24 @@ public class IngresosConsultasServicio {
 
     @Transactional(readOnly = true)
     public Page<ResumenIngreso> listar(
-            Jwt jwt,
+            UsuarioAutenticado usuario,
             FiltroIngresos filtro,
             int pagina,
             int tamano
     ) {
 
-        if (
-                pagina < 0 ||
-                        tamano < 1 ||
-                        tamano > 50
-        ) {
-
+        if (pagina < 0 || tamano < 1 || tamano > 50) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
                     "Página inválida o tamaño fuera del rango 1-50."
             );
         }
 
-        Long empresaId = empresaId(jwt);
+        Long empresaId = empresaId(usuario);
 
         return ingresoRepositorio.findAll(
                 filtro.especificacion(empresaId),
-
-                PageRequest.of(
-                        pagina,
-                        tamano,
-                        ORDEN
-                )
+                PageRequest.of(pagina, tamano, ORDEN)
         ).map(ResumenIngreso::desde);
     }
 
@@ -104,14 +87,10 @@ public class IngresosConsultasServicio {
 
     @Transactional(readOnly = true)
     public ResumenFiltradoIngresos resumen(
-            Jwt jwt,
+            UsuarioAutenticado usuario,
             FiltroIngresos filtro
     ) {
-
-        return calcularResumen(
-                empresaId(jwt),
-                filtro
-        );
+        return calcularResumen(empresaId(usuario), filtro);
     }
 
     // ==========================================
@@ -120,18 +99,17 @@ public class IngresosConsultasServicio {
 
     @Transactional(readOnly = true)
     public ReporteFiltradoIngresos reporte(
-            Jwt jwt,
+            UsuarioAutenticado usuario,
             FiltroIngresos filtro
     ) {
 
-        Long empresaId = empresaId(jwt);
+        Long empresaId = empresaId(usuario);
 
         Specification<Ingreso> especificacion =
                 filtro.especificacion(empresaId);
 
         Page<Ingreso> pagina = ingresoRepositorio.findAll(
                 especificacion,
-
                 PageRequest.of(
                         0,
                         MAX_REGISTROS_REPORTE + 1,
@@ -139,13 +117,9 @@ public class IngresosConsultasServicio {
                 )
         );
 
-        if (
-                pagina.getTotalElements() >
-                        MAX_REGISTROS_REPORTE
-        ) {
-
+        if (pagina.getTotalElements() > MAX_REGISTROS_REPORTE) {
             throw new ResponseStatusException(
-                    HttpStatus.UNPROCESSABLE_ENTITY,
+                    HttpStatus.UNPROCESSABLE_CONTENT,
                     "El reporte supera 5000 operaciones. Reduce el rango de fechas."
             );
         }
@@ -171,14 +145,9 @@ public class IngresosConsultasServicio {
             FiltroIngresos filtro
     ) {
 
-        CriteriaBuilder cb =
-                entidad.getCriteriaBuilder();
-
-        CriteriaQuery<Tuple> consulta =
-                cb.createTupleQuery();
-
-        Root<Ingreso> raiz =
-                consulta.from(Ingreso.class);
+        CriteriaBuilder cb = entidad.getCriteriaBuilder();
+        CriteriaQuery<Tuple> consulta = cb.createTupleQuery();
+        Root<Ingreso> raiz = consulta.from(Ingreso.class);
 
         Predicate condiciones = filtro
                 .especificacion(empresaId)
@@ -195,48 +164,19 @@ public class IngresosConsultasServicio {
 
         Predicate deuda = cb.and(
                 vigente,
-
                 cb.equal(
                         raiz.get("estadoPago"),
                         EstadoPagoIngreso.PENDIENTE
                 )
         );
 
-        Expression<BigDecimal> total = valorSi(
-                cb,
-                vigente,
-                raiz.get("total")
-        );
+        Expression<BigDecimal> total = valorSi(cb, vigente, raiz.get("total"));
+        Expression<BigDecimal> subtotal = valorSi(cb, vigente, raiz.get("subtotal"));
+        Expression<BigDecimal> iva = valorSi(cb, vigente, raiz.get("iva"));
 
-        Expression<BigDecimal> subtotal = valorSi(
-                cb,
-                vigente,
-                raiz.get("subtotal")
-        );
-
-        Expression<BigDecimal> iva = valorSi(
-                cb,
-                vigente,
-                raiz.get("iva")
-        );
-
-        Expression<BigDecimal> totalPendiente = valorSi(
-                cb,
-                deuda,
-                raiz.get("total")
-        );
-
-        Expression<BigDecimal> subtotalPendiente = valorSi(
-                cb,
-                deuda,
-                raiz.get("subtotal")
-        );
-
-        Expression<BigDecimal> ivaPendiente = valorSi(
-                cb,
-                deuda,
-                raiz.get("iva")
-        );
+        Expression<BigDecimal> totalPendiente = valorSi(cb, deuda, raiz.get("total"));
+        Expression<BigDecimal> subtotalPendiente = valorSi(cb, deuda, raiz.get("subtotal"));
+        Expression<BigDecimal> ivaPendiente = valorSi(cb, deuda, raiz.get("iva"));
 
         Expression<Long> cantidadPendientes =
                 cb.<Long>selectCase()
@@ -244,44 +184,14 @@ public class IngresosConsultasServicio {
                         .otherwise(0L);
 
         consulta.multiselect(
-
-                cb.coalesce(
-                        cb.sum(total),
-                        BigDecimal.ZERO
-                ).alias("total"),
-
-                cb.coalesce(
-                        cb.sum(subtotal),
-                        BigDecimal.ZERO
-                ).alias("subtotal"),
-
-                cb.coalesce(
-                        cb.sum(iva),
-                        BigDecimal.ZERO
-                ).alias("iva"),
-
-                cb.coalesce(
-                        cb.sum(totalPendiente),
-                        BigDecimal.ZERO
-                ).alias("pendiente"),
-
-                cb.coalesce(
-                        cb.sum(subtotalPendiente),
-                        BigDecimal.ZERO
-                ).alias("subtotalPendiente"),
-
-                cb.coalesce(
-                        cb.sum(ivaPendiente),
-                        BigDecimal.ZERO
-                ).alias("ivaPendiente"),
-
-                cb.count(raiz)
-                        .alias("cantidadRegistros"),
-
-                cb.coalesce(
-                        cb.sum(cantidadPendientes),
-                        0L
-                ).alias("cantidadPendientes")
+                cb.coalesce(cb.sum(total), BigDecimal.ZERO).alias("total"),
+                cb.coalesce(cb.sum(subtotal), BigDecimal.ZERO).alias("subtotal"),
+                cb.coalesce(cb.sum(iva), BigDecimal.ZERO).alias("iva"),
+                cb.coalesce(cb.sum(totalPendiente), BigDecimal.ZERO).alias("pendiente"),
+                cb.coalesce(cb.sum(subtotalPendiente), BigDecimal.ZERO).alias("subtotalPendiente"),
+                cb.coalesce(cb.sum(ivaPendiente), BigDecimal.ZERO).alias("ivaPendiente"),
+                cb.count(raiz).alias("cantidadRegistros"),
+                cb.coalesce(cb.sum(cantidadPendientes), 0L).alias("cantidadPendientes")
         );
 
         consulta.where(condiciones);
@@ -291,46 +201,14 @@ public class IngresosConsultasServicio {
                 .getSingleResult();
 
         return new ResumenFiltradoIngresos(
-
-                fila.get(
-                        "total",
-                        BigDecimal.class
-                ),
-
-                fila.get(
-                        "subtotal",
-                        BigDecimal.class
-                ),
-
-                fila.get(
-                        "iva",
-                        BigDecimal.class
-                ),
-
-                fila.get(
-                        "pendiente",
-                        BigDecimal.class
-                ),
-
-                fila.get(
-                        "subtotalPendiente",
-                        BigDecimal.class
-                ),
-
-                fila.get(
-                        "ivaPendiente",
-                        BigDecimal.class
-                ),
-
-                fila.get(
-                        "cantidadRegistros",
-                        Long.class
-                ),
-
-                fila.get(
-                        "cantidadPendientes",
-                        Long.class
-                )
+                fila.get("total", BigDecimal.class),
+                fila.get("subtotal", BigDecimal.class),
+                fila.get("iva", BigDecimal.class),
+                fila.get("pendiente", BigDecimal.class),
+                fila.get("subtotalPendiente", BigDecimal.class),
+                fila.get("ivaPendiente", BigDecimal.class),
+                fila.get("cantidadRegistros", Long.class),
+                fila.get("cantidadPendientes", Long.class)
         );
     }
 
@@ -339,7 +217,6 @@ public class IngresosConsultasServicio {
             Predicate condicion,
             Expression<BigDecimal> campo
     ) {
-
         return cb.<BigDecimal>selectCase()
                 .when(condicion, campo)
                 .otherwise(BigDecimal.ZERO);

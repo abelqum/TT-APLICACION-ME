@@ -1,20 +1,17 @@
-
 package com.gestionmicroempresas.backend.servicios;
 
 import com.gestionmicroempresas.backend.dto.RespuestaEmpleado;
 import com.gestionmicroempresas.backend.dto.SolicitudRegistroEmpleado;
 
 import com.gestionmicroempresas.backend.entidades.Empresa;
-import com.gestionmicroempresas.backend.entidades.EstadoEmpresa;
 import com.gestionmicroempresas.backend.entidades.Rol;
 import com.gestionmicroempresas.backend.entidades.Usuario;
 
 import com.gestionmicroempresas.backend.excepciones.CorreoYaRegistradoExcepcion;
 import com.gestionmicroempresas.backend.repositorios.UsuarioRepositorio;
+import com.gestionmicroempresas.backend.seguridad.UsuarioAutenticado;
 
-import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.security.oauth2.jwt.Jwt;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -28,35 +25,35 @@ public class UsuariosServicio {
 
     private final UsuarioRepositorio usuarioRepositorio;
     private final PasswordEncoder codificadorContrasenas;
+    private final ContextoEmpresaServicio contextoEmpresaServicio;
 
     public UsuariosServicio(
             UsuarioRepositorio usuarioRepositorio,
-            PasswordEncoder codificadorContrasenas
+            PasswordEncoder codificadorContrasenas,
+            ContextoEmpresaServicio contextoEmpresaServicio
     ) {
         this.usuarioRepositorio = usuarioRepositorio;
         this.codificadorContrasenas = codificadorContrasenas;
+        this.contextoEmpresaServicio = contextoEmpresaServicio;
     }
 
     @Transactional
     public RespuestaEmpleado registrarEmpleado(
-            Jwt jwt,
+            UsuarioAutenticado usuario,
             SolicitudRegistroEmpleado solicitud
     ) {
 
-        // 1. Identificar al administrador autenticado.
-        Usuario administrador = obtenerAdministrador(jwt);
+        contextoEmpresaServicio.exigirAdministrador(usuario);
 
-        // 2. Obtener la empresa desde el servidor.
-        Empresa empresa = administrador.getEmpresa();
+        Empresa empresa =
+                contextoEmpresaServicio.obtenerReferenciaEmpresa(usuario);
 
-        // 3. Normalizar los datos.
         String nombre = solicitud.nombre().trim();
 
         String correo = solicitud.correo()
                 .trim()
                 .toLowerCase(Locale.ROOT);
 
-        // 4. Comprobar el limite de BCrypt.
         int longitudBytes = solicitud.contrasena()
                 .getBytes(StandardCharsets.UTF_8).length;
 
@@ -66,16 +63,13 @@ public class UsuariosServicio {
             );
         }
 
-        // 5. Verificar si el correo ya existe.
         if (usuarioRepositorio.existsByCorreoIgnoreCase(correo)) {
             throw new CorreoYaRegistradoExcepcion();
         }
 
-        // 6. Proteger la contraseña.
         String contrasenaHash = codificadorContrasenas
                 .encode(solicitud.contrasena());
 
-        // 7. Crear el empleado en la empresa autenticada.
         Usuario empleado = new Usuario(
                 empresa,
                 nombre,
@@ -84,23 +78,20 @@ public class UsuariosServicio {
                 Rol.EMPLEADO
         );
 
-        // 8. Guardar el empleado.
         empleado = usuarioRepositorio.saveAndFlush(empleado);
 
-        // 9. Devolver la respuesta.
         return RespuestaEmpleado.desdeUsuario(empleado);
     }
 
     @Transactional(readOnly = true)
     public List<RespuestaEmpleado> listarEmpleados(
-            Jwt jwt
+            UsuarioAutenticado usuario
     ) {
 
-        Usuario administrador = obtenerAdministrador(jwt);
+        contextoEmpresaServicio.exigirAdministrador(usuario);
 
-        Long empresaId = administrador
-                .getEmpresa()
-                .getId();
+        Long empresaId =
+                contextoEmpresaServicio.obtenerEmpresaId(usuario);
 
         return usuarioRepositorio
                 .findAllByEmpresa_IdAndRolOrderByNombreAsc(
@@ -110,41 +101,5 @@ public class UsuariosServicio {
                 .stream()
                 .map(RespuestaEmpleado::desdeUsuario)
                 .toList();
-    }
-
-    private Usuario obtenerAdministrador(Jwt jwt) {
-
-        // El JWT ya fue validado por Spring Security.
-        Long usuarioId = Long.valueOf(jwt.getSubject());
-
-        Number empresaClaim = jwt.getClaim("empresaId");
-
-        if (empresaClaim == null) {
-            throw new AccessDeniedException(
-                    "No tienes permiso para esta operación."
-            );
-        }
-
-        Long empresaId = empresaClaim.longValue();
-
-        // Consulta al usuario y su empresa.
-        Usuario usuario = usuarioRepositorio
-                .findByIdAndEmpresa_Id(usuarioId, empresaId)
-                .orElseThrow(() -> new AccessDeniedException(
-                        "No tienes permiso para esta operación."
-                ));
-
-        // Verificar el estado actual en PostgreSQL.
-        if (
-                !usuario.isActivo() ||
-                        usuario.getRol() != Rol.ADMIN ||
-                        usuario.getEmpresa().getEstado() != EstadoEmpresa.ACTIVA
-        ) {
-            throw new AccessDeniedException(
-                    "No tienes permiso para esta operación."
-            );
-        }
-
-        return usuario;
     }
 }

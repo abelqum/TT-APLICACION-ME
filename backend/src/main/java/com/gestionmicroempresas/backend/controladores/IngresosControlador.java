@@ -1,19 +1,17 @@
-
 package com.gestionmicroempresas.backend.controladores;
 
 import com.gestionmicroempresas.backend.dto.*;
-import com.gestionmicroempresas.backend.servicios.IngresosServicio;
+import com.gestionmicroempresas.backend.seguridad.UsuarioAutenticado;
 import com.gestionmicroempresas.backend.servicios.IngresosConsultasServicio;
 import com.gestionmicroempresas.backend.servicios.IngresosEdicionServicio;
+import com.gestionmicroempresas.backend.servicios.IngresosServicio;
 
 import jakarta.validation.Valid;
 
 import org.springframework.data.domain.Page;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.Map;
@@ -31,7 +29,6 @@ public class IngresosControlador {
             IngresosConsultasServicio consultasServicio,
             IngresosEdicionServicio edicionServicio
     ) {
-
         this.ingresosServicio = ingresosServicio;
         this.consultasServicio = consultasServicio;
         this.edicionServicio = edicionServicio;
@@ -43,7 +40,7 @@ public class IngresosControlador {
 
     @PostMapping
     public ResponseEntity<RespuestaIngreso> registrarIngreso(
-            @AuthenticationPrincipal Jwt jwt,
+            @AuthenticationPrincipal UsuarioAutenticado usuario,
             @Valid @RequestBody SolicitudIngreso solicitud
     ) {
 
@@ -51,7 +48,7 @@ public class IngresosControlador {
                 .status(HttpStatus.CREATED)
                 .body(
                         ingresosServicio.registrarIngreso(
-                                jwt,
+                                usuario,
                                 solicitud
                         )
                 );
@@ -63,7 +60,7 @@ public class IngresosControlador {
 
     @GetMapping
     public Page<ResumenIngreso> listar(
-            @AuthenticationPrincipal Jwt jwt,
+            @AuthenticationPrincipal UsuarioAutenticado usuario,
             @RequestParam Map<String, String> parametros
     ) {
 
@@ -83,7 +80,7 @@ public class IngresosControlador {
         );
 
         return consultasServicio.listar(
-                jwt,
+                usuario,
                 filtro,
                 pagina,
                 tamano
@@ -96,12 +93,12 @@ public class IngresosControlador {
 
     @GetMapping("/resumen")
     public ResumenFiltradoIngresos resumen(
-            @AuthenticationPrincipal Jwt jwt,
+            @AuthenticationPrincipal UsuarioAutenticado usuario,
             @RequestParam Map<String, String> parametros
     ) {
 
         return consultasServicio.resumen(
-                jwt,
+                usuario,
                 FiltroIngresos.desdeParametros(parametros)
         );
     }
@@ -112,12 +109,12 @@ public class IngresosControlador {
 
     @GetMapping("/reporte")
     public ReporteFiltradoIngresos reporte(
-            @AuthenticationPrincipal Jwt jwt,
+            @AuthenticationPrincipal UsuarioAutenticado usuario,
             @RequestParam Map<String, String> parametros
     ) {
 
         return consultasServicio.reporte(
-                jwt,
+                usuario,
                 FiltroIngresos.desdeParametros(parametros)
         );
     }
@@ -128,12 +125,12 @@ public class IngresosControlador {
 
     @GetMapping("/{id}")
     public RespuestaIngreso consultarIngreso(
-            @AuthenticationPrincipal Jwt jwt,
+            @AuthenticationPrincipal UsuarioAutenticado usuario,
             @PathVariable Long id
     ) {
 
         return ingresosServicio.consultarIngreso(
-                jwt,
+                usuario,
                 id
         );
     }
@@ -144,13 +141,13 @@ public class IngresosControlador {
 
     @PutMapping("/{id}")
     public RespuestaIngreso actualizarIngreso(
-            @AuthenticationPrincipal Jwt jwt,
+            @AuthenticationPrincipal UsuarioAutenticado usuario,
             @PathVariable Long id,
             @Valid @RequestBody SolicitudIngreso solicitud
     ) {
 
         return edicionServicio.actualizar(
-                jwt,
+                usuario,
                 id,
                 solicitud
         );
@@ -162,12 +159,12 @@ public class IngresosControlador {
 
     @PostMapping("/{id}/cancelar")
     public RespuestaIngreso cancelarIngreso(
-            @AuthenticationPrincipal Jwt jwt,
+            @AuthenticationPrincipal UsuarioAutenticado usuario,
             @PathVariable Long id
     ) {
 
         return edicionServicio.cancelar(
-                jwt,
+                usuario,
                 id
         );
     }

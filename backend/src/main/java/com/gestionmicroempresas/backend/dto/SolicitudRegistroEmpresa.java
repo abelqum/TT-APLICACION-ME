@@ -22,11 +22,12 @@ public record SolicitudRegistroEmpresa(
 
         @NotBlank(message = "La contraseña es obligatoria.")
         @Size(
-                min = 8,
+                min = 15,
                 max = 72,
-                message = "La contraseña debe tener entre 8 y 72 caracteres."
+                message = "La contraseña debe tener entre 15 y 72 caracteres."
         )
         String contrasena,
+
 
         @NotBlank(message = "Debes confirmar la contraseña.")
         String confirmacionContrasena

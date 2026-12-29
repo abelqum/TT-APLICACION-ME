@@ -1,12 +1,12 @@
-
 package com.gestionmicroempresas.backend.servicios;
 
 import com.gestionmicroempresas.backend.dto.RespuestaProveedor;
 import com.gestionmicroempresas.backend.dto.SolicitudProveedor;
+import com.gestionmicroempresas.backend.seguridad.UsuarioAutenticado;
 
 import org.springframework.http.HttpStatus;
-import org.springframework.jdbc.core.namedparam.*;
-import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
@@ -43,20 +43,9 @@ public class ProveedoresServicio {
     // USUARIO Y EMPRESA
     // =========================================
 
-    private Long empresa(Jwt jwt) {
-
-        var usuario = contexto.obtenerUsuario(jwt);
-
-        if (!"ADMIN".equals(
-                String.valueOf(usuario.getRol()))) {
-
-            throw new ResponseStatusException(
-                    HttpStatus.FORBIDDEN,
-                    "No tienes permiso para administrar proveedores."
-            );
-        }
-
-        return usuario.getEmpresa().getId();
+    private Long empresa(UsuarioAutenticado usuario) {
+        contexto.exigirAdministrador(usuario);
+        return contexto.obtenerEmpresaId(usuario);
     }
 
     // =========================================
@@ -84,11 +73,11 @@ public class ProveedoresServicio {
 
     @Transactional(readOnly = true)
     public List<RespuestaProveedor> listar(
-            Jwt jwt,
+            UsuarioAutenticado usuario,
             String buscar
     ) {
 
-        Long empresaId = empresa(jwt);
+        Long empresaId = empresa(usuario);
 
         return jdbc.query(
                 """
@@ -125,19 +114,15 @@ public class ProveedoresServicio {
 
     @Transactional(readOnly = true)
     public PaginaProveedores listarPagina(
-            Jwt jwt,
+            UsuarioAutenticado usuario,
             String buscar,
             int page,
             int size
     ) {
 
-        Long empresaId = empresa(jwt);
+        Long empresaId = empresa(usuario);
 
-        if (
-                page < 0
-                        || size < 1
-                        || size > 100
-        ) {
+        if (page < 0 || size < 1 || size > 100) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
                     "Paginación inválida."
@@ -164,10 +149,7 @@ public class ProveedoresServicio {
         MapSqlParameterSource parametros =
                 new MapSqlParameterSource()
                         .addValue("empresaId", empresaId)
-                        .addValue(
-                                "buscar",
-                                normalizarBusqueda(buscar)
-                        );
+                        .addValue("buscar", normalizarBusqueda(buscar));
 
         Long cantidad = jdbc.queryForObject(
                 "SELECT COUNT(*) " + condicion,
@@ -177,8 +159,7 @@ public class ProveedoresServicio {
 
         long total = cantidad == null ? 0 : cantidad;
 
-        int totalPaginas =
-                (int) Math.ceil(total / (double) size);
+        int totalPaginas = (int) Math.ceil(total / (double) size);
 
         long desplazamiento = (long) page * size;
 
@@ -186,21 +167,20 @@ public class ProveedoresServicio {
                 .addValue("limite", size)
                 .addValue("desplazamiento", desplazamiento);
 
-        List<RespuestaProveedor> registros =
-                jdbc.query(
+        List<RespuestaProveedor> registros = jdbc.query(
+                """
+                SELECT id, nombre, rfc,
+                       correo, telefono, activo
+                """ +
+                        condicion +
                         """
-                        SELECT id, nombre, rfc,
-                               correo, telefono, activo
-                        """ +
-                                condicion +
-                                """
-                                ORDER BY nombre, id
-                                LIMIT :limite
-                                OFFSET :desplazamiento
-                                """,
-                        parametros,
-                        this::mapear
-                );
+                        ORDER BY nombre, id
+                        LIMIT :limite
+                        OFFSET :desplazamiento
+                        """,
+                parametros,
+                this::mapear
+        );
 
         return new PaginaProveedores(
                 registros,
@@ -217,11 +197,11 @@ public class ProveedoresServicio {
 
     @Transactional
     public RespuestaProveedor registrar(
-            Jwt jwt,
+            UsuarioAutenticado usuario,
             SolicitudProveedor datos
     ) {
 
-        Long empresaId = empresa(jwt);
+        Long empresaId = empresa(usuario);
 
         String sql = """
                 INSERT INTO proveedores (
@@ -250,12 +230,12 @@ public class ProveedoresServicio {
 
     @Transactional
     public RespuestaProveedor actualizar(
-            Jwt jwt,
+            UsuarioAutenticado usuario,
             Long id,
             SolicitudProveedor datos
     ) {
 
-        Long empresaId = empresa(jwt);
+        Long empresaId = empresa(usuario);
 
         MapSqlParameterSource parametros =
                 parametrosProveedor(empresaId, datos)
@@ -292,15 +272,14 @@ public class ProveedoresServicio {
 
     @Transactional
     public void desactivar(
-            Jwt jwt,
+            UsuarioAutenticado usuario,
             Long id
     ) {
 
-        Long empresaId = empresa(jwt);
+        Long empresaId = empresa(usuario);
 
-        // La comprobación y la desactivación se
-        // ejecutan en una transacción. Esto no
-        // elimina físicamente el historial.
+        // La comprobacion y la desactivacion se ejecutan en una transaccion.
+        // Esto no elimina fisicamente el historial.
 
         Long operaciones = jdbc.queryForObject(
                 """
@@ -355,21 +334,20 @@ public class ProveedoresServicio {
             Long id
     ) {
 
-        List<RespuestaProveedor> registros =
-                jdbc.query(
-                        """
-                        SELECT id, nombre, rfc,
-                               correo, telefono, activo
-                        FROM proveedores
-                        WHERE empresa_id = :empresaId
-                          AND id = :id
-                        """,
-                        Map.of(
-                                "empresaId", empresaId,
-                                "id", id
-                        ),
-                        this::mapear
-                );
+        List<RespuestaProveedor> registros = jdbc.query(
+                """
+                SELECT id, nombre, rfc,
+                       correo, telefono, activo
+                FROM proveedores
+                WHERE empresa_id = :empresaId
+                  AND id = :id
+                """,
+                Map.of(
+                        "empresaId", empresaId,
+                        "id", id
+                ),
+                this::mapear
+        );
 
         if (registros.isEmpty()) {
             throw new ResponseStatusException(
@@ -385,18 +363,14 @@ public class ProveedoresServicio {
             Long empresaId,
             SolicitudProveedor datos
     ) {
+        String rfcLimpio = limpiar(datos.rfc());
 
         return new MapSqlParameterSource()
                 .addValue("empresaId", empresaId)
-                .addValue(
-                        "nombre",
-                        datos.nombre().trim()
-                )
+                .addValue("nombre", datos.nombre().trim())
                 .addValue(
                         "rfc",
-                        limpiar(datos.rfc()) == null
-                                ? null
-                                : limpiar(datos.rfc()).toUpperCase()
+                        rfcLimpio == null ? null : rfcLimpio.toUpperCase()
                 )
                 .addValue("correo", limpiar(datos.correo()))
                 .addValue("telefono", limpiar(datos.telefono()));

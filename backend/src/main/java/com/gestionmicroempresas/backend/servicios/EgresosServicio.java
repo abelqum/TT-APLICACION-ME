@@ -1,11 +1,11 @@
-
 package com.gestionmicroempresas.backend.servicios;
 
 import com.gestionmicroempresas.backend.dto.DatosEgreso.*;
+import com.gestionmicroempresas.backend.seguridad.UsuarioAutenticado;
 
 import org.springframework.http.HttpStatus;
-import org.springframework.jdbc.core.namedparam.*;
-import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
@@ -15,7 +15,10 @@ import java.math.RoundingMode;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDate;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 @Service
 public class EgresosServicio {
@@ -26,37 +29,34 @@ public class EgresosServicio {
     private static final BigDecimal MAXIMO =
             new BigDecimal("999999999999.99");
 
-    private static final Set<String> CATEGORIAS =
-            Set.of(
-                    "OPERACION",
-                    "SERVICIOS",
-                    "RENTA",
-                    "NOMINA",
-                    "COMPRAS",
-                    "MANTENIMIENTO",
-                    "IMPUESTOS",
-                    "PUBLICIDAD",
-                    "TRANSPORTE",
-                    "OTROS"
-            );
+    private static final Set<String> CATEGORIAS = Set.of(
+            "OPERACION",
+            "SERVICIOS",
+            "RENTA",
+            "NOMINA",
+            "COMPRAS",
+            "MANTENIMIENTO",
+            "IMPUESTOS",
+            "PUBLICIDAD",
+            "TRANSPORTE",
+            "OTROS"
+    );
 
-    private static final Set<String> METODOS =
-            Set.of(
-                    "EFECTIVO",
-                    "TRANSFERENCIA",
-                    "TARJETA_DEBITO",
-                    "TARJETA_CREDITO",
-                    "OTRO"
-            );
+    private static final Set<String> METODOS = Set.of(
+            "EFECTIVO",
+            "TRANSFERENCIA",
+            "TARJETA_DEBITO",
+            "TARJETA_CREDITO",
+            "OTRO"
+    );
 
-    private static final Set<String> PERIODICIDADES =
-            Set.of(
-                    "MENSUAL",
-                    "BIMESTRAL",
-                    "TRIMESTRAL",
-                    "ANUAL",
-                    "OTRA"
-            );
+    private static final Set<String> PERIODICIDADES = Set.of(
+            "MENSUAL",
+            "BIMESTRAL",
+            "TRIMESTRAL",
+            "ANUAL",
+            "OTRA"
+    );
 
     private static final String ORIGEN = """
             FROM egresos e
@@ -88,20 +88,12 @@ public class EgresosServicio {
     ) {
     }
 
-    private Acceso acceso(Jwt jwt) {
-        var usuario = contexto.obtenerUsuario(jwt);
-
-        if (!"ADMIN".equals(
-                String.valueOf(usuario.getRol()))) {
-            throw error(
-                    HttpStatus.FORBIDDEN,
-                    "Solo el administrador puede gestionar egresos."
-            );
-        }
+    private Acceso acceso(UsuarioAutenticado usuario) {
+        contexto.exigirAdministrador(usuario);
 
         return new Acceso(
-                usuario.getEmpresa().getId(),
-                usuario.getId()
+                usuario.empresaId(),
+                usuario.id()
         );
     }
 
@@ -109,9 +101,7 @@ public class EgresosServicio {
             HttpStatus estado,
             String mensaje
     ) {
-        return new ResponseStatusException(
-                estado, mensaje
-        );
+        return new ResponseStatusException(estado, mensaje);
     }
 
     private String limpiar(String valor) {
@@ -141,12 +131,9 @@ public class EgresosServicio {
     ) {
     }
 
-
     private Calculo calcular(Solicitud datos) {
 
-        // ==========================================
         // 1. VALIDAR LA SOLICITUD
-        // ==========================================
 
         if (datos == null) {
             throw error(
@@ -156,9 +143,7 @@ public class EgresosServicio {
         }
 
         boolean compra = "COMPRA".equals(datos.tipoEgreso());
-
-        boolean gastoOperativo =
-                "GASTO_OPERATIVO".equals(datos.tipoEgreso());
+        boolean gastoOperativo = "GASTO_OPERATIVO".equals(datos.tipoEgreso());
 
         if (
                 (!compra && !gastoOperativo)
@@ -171,9 +156,7 @@ public class EgresosServicio {
             );
         }
 
-        // ==========================================
         // 2. VALIDAR LOS DETALLES
-        // ==========================================
 
         if (
                 datos.detalles() == null
@@ -186,13 +169,10 @@ public class EgresosServicio {
             );
         }
 
-        // ==========================================
         // 3. VALIDAR COMPRAS
-        // ==========================================
 
         if (
-                compra
-                        && (
+                compra && (
                         !"COMPRAS".equals(datos.categoria())
                                 || datos.proveedorId() == null
                 )
@@ -203,13 +183,10 @@ public class EgresosServicio {
             );
         }
 
-        // ==========================================
         // 4. VALIDAR GASTOS OPERATIVOS
-        // ==========================================
 
         if (
-                gastoOperativo
-                        && (
+                gastoOperativo && (
                         "COMPRAS".equals(datos.categoria())
                                 || datos.detalles().size() != 1
                 )
@@ -220,27 +197,18 @@ public class EgresosServicio {
             );
         }
 
-        // ==========================================
         // 5. INICIALIZAR TOTALES
-        // ==========================================
 
         BigDecimal subtotal = BigDecimal.ZERO;
         BigDecimal iva = BigDecimal.ZERO;
         BigDecimal total = BigDecimal.ZERO;
 
         List<Linea> lineas = new ArrayList<>();
-
         boolean contieneProductos = false;
 
-        // ==========================================
         // 6. RECORRER LOS CONCEPTOS
-        // ==========================================
 
         for (DetalleSolicitud detalle : datos.detalles()) {
-
-            // --------------------------------------
-            // VALIDAR CAMPOS OBLIGATORIOS
-            // --------------------------------------
 
             if (
                     detalle == null
@@ -259,10 +227,6 @@ public class EgresosServicio {
                 );
             }
 
-            // --------------------------------------
-            // VALIDAR LONGITUDES DE TEXTO
-            // --------------------------------------
-
             if (
                     detalle.concepto().length() > 200
                             || detalle.unidadMedida().length() > 40
@@ -279,10 +243,6 @@ public class EgresosServicio {
 
             String tipo = detalle.tipoConcepto();
 
-            // --------------------------------------
-            // VALIDAR CONCEPTOS DE COMPRA
-            // --------------------------------------
-
             if (
                     compra
                             && !"PRODUCTO".equals(tipo)
@@ -294,64 +254,29 @@ public class EgresosServicio {
                 );
             }
 
-            // --------------------------------------
-            // VALIDAR CONCEPTO OPERATIVO
-            // --------------------------------------
-
-            if (
-                    gastoOperativo
-                            && !"GASTO".equals(tipo)
-            ) {
+            if (gastoOperativo && !"GASTO".equals(tipo)) {
                 throw error(
                         HttpStatus.BAD_REQUEST,
                         "El concepto operativo debe ser GASTO."
                 );
             }
 
-            // ======================================
             // 7. VALIDAR CANTIDAD, PRECIO E IVA
-            // ======================================
 
             BigDecimal cantidad = detalle.cantidad();
             BigDecimal precio = detalle.precioUnitario();
             BigDecimal tasaIva = detalle.tasaIva();
 
             if (
-                // Cantidad mayor que cero.
                     cantidad.signum() <= 0
-
-                            // Máximo 3 decimales.
                             || cantidad.scale() > 3
-
-                            // NUMERIC(12,3): máximo
-                            // 9 dígitos enteros.
-                            || cantidad.precision()
-                            - cantidad.scale() > 9
-
-                            // Precio mayor que cero.
+                            || cantidad.precision() - cantidad.scale() > 9
                             || precio.signum() <= 0
-
-                            // Máximo 2 decimales.
                             || precio.scale() > 2
-
-                            // NUMERIC(14,2):
-                            // máximo 12 dígitos enteros.
-                            || precio.precision()
-                            - precio.scale() > 12
-
-                            // Precio máximo permitido.
+                            || precio.precision() - precio.scale() > 12
                             || precio.compareTo(MAXIMO) > 0
-
-                            // IVA no negativo.
                             || tasaIva.signum() < 0
-
-                            // IVA no mayor que 100 %.
-                            || tasaIva.compareTo(
-                            BigDecimal.ONE
-                    ) > 0
-
-                            // Máximo 4 decimales
-                            // para NUMERIC(5,4).
+                            || tasaIva.compareTo(BigDecimal.ONE) > 0
                             || tasaIva.scale() > 4
             ) {
                 throw error(
@@ -360,32 +285,15 @@ public class EgresosServicio {
                 );
             }
 
-            // --------------------------------------
-            // DETECTAR PRODUCTOS
-            // --------------------------------------
-
             if ("PRODUCTO".equals(tipo)) {
                 contieneProductos = true;
             }
 
-            // ======================================
-            // 8. CALCULAR TOTAL DEL CONCEPTO
-            // ======================================
-
-            // El precio unitario ya incluye IVA.
-            //
-            // Total = cantidad * precio unitario.
+            // 8. CALCULAR TOTAL DEL CONCEPTO (precio con IVA incluido)
 
             BigDecimal totalLinea = cantidad
                     .multiply(precio)
-                    .setScale(
-                            2,
-                            RoundingMode.HALF_UP
-                    );
-
-            // --------------------------------------
-            // VALIDAR IMPORTE
-            // --------------------------------------
+                    .setScale(2, RoundingMode.HALF_UP);
 
             if (
                     totalLinea.signum() <= 0
@@ -397,11 +305,7 @@ public class EgresosServicio {
                 );
             }
 
-            // ======================================
             // 9. EXTRAER SUBTOTAL E IVA
-            // ======================================
-
-            // Subtotal = total / (1 + tasa IVA).
 
             BigDecimal subtotalLinea = totalLinea.divide(
                     BigDecimal.ONE.add(tasaIva),
@@ -409,39 +313,20 @@ public class EgresosServicio {
                     RoundingMode.HALF_UP
             );
 
-            // IVA = total - subtotal.
+            BigDecimal ivaLinea = totalLinea.subtract(subtotalLinea);
 
-            BigDecimal ivaLinea = totalLinea.subtract(
-                    subtotalLinea
-            );
-
-            // ======================================
             // 10. ACUMULAR IMPORTES
-            // ======================================
 
             subtotal = subtotal.add(subtotalLinea);
-
             iva = iva.add(ivaLinea);
-
             total = total.add(totalLinea);
 
-            // ======================================
-            // 11. ALMACENAR LINEA CALCULADA
-            // ======================================
-
             lineas.add(
-                    new Linea(
-                            detalle,
-                            subtotalLinea,
-                            ivaLinea,
-                            totalLinea
-                    )
+                    new Linea(detalle, subtotalLinea, ivaLinea, totalLinea)
             );
         }
 
-        // ==========================================
-        // 12. VALIDAR TOTALES GENERALES
-        // ==========================================
+        // 11. VALIDAR TOTALES GENERALES
 
         if (
                 total.signum() <= 0
@@ -455,44 +340,21 @@ public class EgresosServicio {
             );
         }
 
-        // ==========================================
-        // 13. ESTADO DE INTEGRACION CON INVENTARIO
-        // ==========================================
-
-        // Si la compra contiene productos,
-        // quedará preparada para una futura
-        // integración con Inventario en TT2.
-        //
-        // Si solamente contiene servicios o gastos,
-        // no necesita afectar existencias.
+        // 12. ESTADO DE INTEGRACION CON INVENTARIO
 
         String integracion = contieneProductos
                 ? "SIN_INTEGRACION"
                 : "NO_APLICA";
 
-        // ==========================================
-        // 14. DEVOLVER RESULTADO
-        // ==========================================
-
-        return new Calculo(
-                subtotal,
-                iva,
-                total,
-                lineas,
-                integracion
-        );
+        return new Calculo(subtotal, iva, total, lineas, integracion);
     }
-
 
     private void validarDatos(
             Long empresaId,
             Solicitud datos
     ) {
 
-        if (
-                !Set.of("PAGADO", "PENDIENTE")
-                        .contains(datos.estadoPago())
-        ) {
+        if (!Set.of("PAGADO", "PENDIENTE").contains(datos.estadoPago())) {
             throw error(
                     HttpStatus.BAD_REQUEST,
                     "Estado de pago inválido."
@@ -552,11 +414,10 @@ public class EgresosServicio {
         }
 
         if (
-                datos.tieneFactura() &&
-                        (
-                                datos.proveedorId() == null
-                                        || limpiar(datos.numeroFactura()) == null
-                        )
+                datos.tieneFactura() && (
+                        datos.proveedorId() == null
+                                || limpiar(datos.numeroFactura()) == null
+                )
         ) {
             throw error(
                     HttpStatus.BAD_REQUEST,
@@ -565,12 +426,11 @@ public class EgresosServicio {
         }
 
         if (
-                datos.esRecurrente() &&
-                        (
-                                !"GASTO_OPERATIVO".equals(datos.tipoEgreso())
-                                        || datos.periodicidad() == null
-                                        || !PERIODICIDADES.contains(datos.periodicidad())
-                        )
+                datos.esRecurrente() && (
+                        !"GASTO_OPERATIVO".equals(datos.tipoEgreso())
+                                || datos.periodicidad() == null
+                                || !PERIODICIDADES.contains(datos.periodicidad())
+                )
         ) {
             throw error(
                     HttpStatus.BAD_REQUEST,
@@ -595,73 +455,38 @@ public class EgresosServicio {
                 .addValue("empresa", acceso.empresaId())
                 .addValue("usuario", acceso.usuarioId())
                 .addValue("proveedor", datos.proveedorId())
-
                 .addValue("tipo", datos.tipoEgreso())
                 .addValue("categoria", datos.categoria())
                 .addValue("fecha", datos.fecha())
-
                 .addValue(
                         "fechaPago",
-                        "PAGADO".equals(pagado)
-                                ? datos.fechaPago()
-                                : null
+                        "PAGADO".equals(pagado) ? datos.fechaPago() : null
                 )
-
-                .addValue(
-                        "vencimiento",
-                        datos.fechaVencimiento()
-                )
-
+                .addValue("vencimiento", datos.fechaVencimiento())
                 .addValue("subtotal", calculo.subtotal())
                 .addValue("iva", calculo.iva())
                 .addValue("total", calculo.total())
-
                 .addValue("estadoPago", pagado)
-
                 .addValue(
                         "metodo",
-                        "PAGADO".equals(pagado)
-                                ? datos.metodoPago()
-                                : null
+                        "PAGADO".equals(pagado) ? datos.metodoPago() : null
                 )
-
                 .addValue("factura", datos.tieneFactura())
-
                 .addValue(
                         "numeroFactura",
-                        datos.tieneFactura()
-                                ? limpiar(datos.numeroFactura())
-                                : null
+                        datos.tieneFactura() ? limpiar(datos.numeroFactura()) : null
                 )
-
                 .addValue(
                         "uuid",
-                        datos.tieneFactura()
-                                ? limpiar(datos.uuidFiscal())
-                                : null
+                        datos.tieneFactura() ? limpiar(datos.uuidFiscal()) : null
                 )
-
-                .addValue(
-                        "recurrente",
-                        datos.esRecurrente()
-                )
-
+                .addValue("recurrente", datos.esRecurrente())
                 .addValue(
                         "periodicidad",
-                        datos.esRecurrente()
-                                ? datos.periodicidad()
-                                : null
+                        datos.esRecurrente() ? datos.periodicidad() : null
                 )
-
-                .addValue(
-                        "observaciones",
-                        limpiar(datos.observaciones())
-                )
-
-                .addValue(
-                        "integracion",
-                        calculo.integracion()
-                );
+                .addValue("observaciones", limpiar(datos.observaciones()))
+                .addValue("integracion", calculo.integracion());
     }
 
     // ==========================================
@@ -670,17 +495,16 @@ public class EgresosServicio {
 
     @Transactional
     public Consulta registrar(
-            Jwt jwt,
+            UsuarioAutenticado usuario,
             Solicitud datos
     ) {
 
-        Acceso acceso = acceso(jwt);
+        Acceso acceso = acceso(usuario);
 
         validarDatos(acceso.empresaId(), datos);
         Calculo calculo = calcular(datos);
 
-        MapSqlParameterSource p =
-                parametros(acceso, datos, calculo);
+        MapSqlParameterSource p = parametros(acceso, datos, calculo);
 
         Long id = jdbc.queryForObject(
                 """
@@ -712,11 +536,7 @@ public class EgresosServicio {
                 Long.class
         );
 
-        guardarDetalles(
-                acceso.empresaId(),
-                id,
-                calculo.lineas()
-        );
+        guardarDetalles(acceso.empresaId(), id, calculo.lineas());
 
         return consultarInterno(acceso.empresaId(), id);
     }
@@ -727,23 +547,20 @@ public class EgresosServicio {
 
     @Transactional
     public Consulta actualizar(
-            Jwt jwt,
+            UsuarioAutenticado usuario,
             Long id,
             Solicitud datos
     ) {
 
-        Acceso acceso = acceso(jwt);
+        Acceso acceso = acceso(usuario);
 
         // Asegura que exista en la empresa.
-        Consulta anterior = consultarInterno(
-                acceso.empresaId(), id
-        );
+        Consulta anterior = consultarInterno(acceso.empresaId(), id);
 
         if (
                 "CANCELADO".equals(anterior.egreso().estado())
                         || "APLICADO".equals(
-                        anterior.egreso()
-                                .estadoIntegracionInventario()
+                        anterior.egreso().estadoIntegracionInventario()
                 )
         ) {
             throw error(
@@ -756,8 +573,7 @@ public class EgresosServicio {
         Calculo calculo = calcular(datos);
 
         MapSqlParameterSource p =
-                parametros(acceso, datos, calculo)
-                        .addValue("id", id);
+                parametros(acceso, datos, calculo).addValue("id", id);
 
         int actualizados = jdbc.update(
                 """
@@ -808,11 +624,7 @@ public class EgresosServicio {
                 )
         );
 
-        guardarDetalles(
-                acceso.empresaId(),
-                id,
-                calculo.lineas()
-        );
+        guardarDetalles(acceso.empresaId(), id, calculo.lineas());
 
         return consultarInterno(acceso.empresaId(), id);
     }
@@ -848,35 +660,19 @@ public class EgresosServicio {
 
             DetalleSolicitud d = linea.dato();
 
-            MapSqlParameterSource p =
-                    new MapSqlParameterSource()
-                            .addValue("empresa", empresaId)
-                            .addValue("egreso", egresoId)
-                            .addValue("tipo", d.tipoConcepto())
-                            .addValue(
-                                    "clave",
-                                    limpiar(d.claveArticulo())
-                            )
-                            .addValue(
-                                    "concepto",
-                                    d.concepto().trim()
-                            )
-                            .addValue(
-                                    "unidad",
-                                    d.unidadMedida().trim()
-                            )
-                            .addValue("cantidad", d.cantidad())
-                            .addValue(
-                                    "precio",
-                                    d.precioUnitario()
-                            )
-                            .addValue("tasa", d.tasaIva())
-                            .addValue(
-                                    "subtotal",
-                                    linea.subtotal()
-                            )
-                            .addValue("iva", linea.iva())
-                            .addValue("total", linea.total());
+            MapSqlParameterSource p = new MapSqlParameterSource()
+                    .addValue("empresa", empresaId)
+                    .addValue("egreso", egresoId)
+                    .addValue("tipo", d.tipoConcepto())
+                    .addValue("clave", limpiar(d.claveArticulo()))
+                    .addValue("concepto", d.concepto().trim())
+                    .addValue("unidad", d.unidadMedida().trim())
+                    .addValue("cantidad", d.cantidad())
+                    .addValue("precio", d.precioUnitario())
+                    .addValue("tasa", d.tasaIva())
+                    .addValue("subtotal", linea.subtotal())
+                    .addValue("iva", linea.iva())
+                    .addValue("total", linea.total());
 
             jdbc.update(sql, p);
         }
@@ -887,9 +683,12 @@ public class EgresosServicio {
     // ==========================================
 
     @Transactional
-    public Consulta cancelar(Jwt jwt, Long id) {
+    public Consulta cancelar(
+            UsuarioAutenticado usuario,
+            Long id
+    ) {
 
-        Acceso acceso = acceso(jwt);
+        Acceso acceso = acceso(usuario);
 
         int filas = jdbc.update(
                 """
@@ -928,9 +727,7 @@ public class EgresosServicio {
 
         var valor = rs.getDate(columna);
 
-        return valor == null
-                ? null
-                : valor.toLocalDate();
+        return valor == null ? null : valor.toLocalDate();
     }
 
     private Registro mapear(
@@ -938,9 +735,7 @@ public class EgresosServicio {
             int fila
     ) throws SQLException {
 
-        Long proveedor = rs.getObject(
-                "proveedor_id", Long.class
-        );
+        Long proveedor = rs.getObject("proveedor_id", Long.class);
 
         return new Registro(
                 rs.getLong("id"),
@@ -965,8 +760,7 @@ public class EgresosServicio {
                 rs.getString("observaciones"),
                 rs.getString("estado"),
                 rs.getString("estado_integracion_inventario"),
-                rs.getTimestamp("creado_en")
-                        .toInstant().toString()
+                rs.getTimestamp("creado_en").toInstant().toString()
         );
     }
 
@@ -975,8 +769,11 @@ public class EgresosServicio {
     // ==========================================
 
     @Transactional(readOnly = true)
-    public Consulta consultar(Jwt jwt, Long id) {
-        return consultarInterno(acceso(jwt).empresaId(), id);
+    public Consulta consultar(
+            UsuarioAutenticado usuario,
+            Long id
+    ) {
+        return consultarInterno(acceso(usuario).empresaId(), id);
     }
 
     private Consulta consultarInterno(
@@ -1005,36 +802,31 @@ public class EgresosServicio {
             );
         }
 
-        List<DetalleRespuesta> detalles =
-                jdbc.query(
-                        """
-                        SELECT *
-                        FROM detalles_egreso
-                        WHERE empresa_id = :empresa
-                          AND egreso_id = :id
-                        ORDER BY id
-                        """,
-                        p,
-                        (rs, fila) ->
-                                new DetalleRespuesta(
-                                        rs.getLong("id"),
-                                        rs.getString("tipo_concepto"),
-                                        rs.getString("clave_articulo"),
-                                        rs.getString("concepto"),
-                                        rs.getString("unidad_medida"),
-                                        rs.getBigDecimal("cantidad"),
-                                        rs.getBigDecimal("precio_unitario"),
-                                        rs.getBigDecimal("tasa_iva"),
-                                        rs.getBigDecimal("subtotal"),
-                                        rs.getBigDecimal("iva"),
-                                        rs.getBigDecimal("total")
-                                )
-                );
-
-        return new Consulta(
-                registros.getFirst(),
-                detalles
+        List<DetalleRespuesta> detalles = jdbc.query(
+                """
+                SELECT *
+                FROM detalles_egreso
+                WHERE empresa_id = :empresa
+                  AND egreso_id = :id
+                ORDER BY id
+                """,
+                p,
+                (rs, fila) -> new DetalleRespuesta(
+                        rs.getLong("id"),
+                        rs.getString("tipo_concepto"),
+                        rs.getString("clave_articulo"),
+                        rs.getString("concepto"),
+                        rs.getString("unidad_medida"),
+                        rs.getBigDecimal("cantidad"),
+                        rs.getBigDecimal("precio_unitario"),
+                        rs.getBigDecimal("tasa_iva"),
+                        rs.getBigDecimal("subtotal"),
+                        rs.getBigDecimal("iva"),
+                        rs.getBigDecimal("total")
+                )
         );
+
+        return new Consulta(registros.getFirst(), detalles);
     }
 
     // ==========================================
@@ -1057,37 +849,18 @@ public class EgresosServicio {
         );
 
         MapSqlParameterSource p =
-                new MapSqlParameterSource()
-                        .addValue("empresa", empresaId);
+                new MapSqlParameterSource().addValue("empresa", empresaId);
 
-        agregarFiltro(
-                where, p, filtros,
-                "tipoEgreso", "e.tipo_egreso"
-        );
-
-        agregarFiltro(
-                where, p, filtros,
-                "categoria", "e.categoria"
-        );
-
-        agregarFiltro(
-                where, p, filtros,
-                "estadoPago", "e.estado_pago"
-        );
-
-        agregarFiltro(
-                where, p, filtros,
-                "estado", "e.estado"
-        );
+        agregarFiltro(where, p, filtros, "tipoEgreso", "e.tipo_egreso");
+        agregarFiltro(where, p, filtros, "categoria", "e.categoria");
+        agregarFiltro(where, p, filtros, "estadoPago", "e.estado_pago");
+        agregarFiltro(where, p, filtros, "estado", "e.estado");
 
         String proveedor = filtros.get("proveedorId");
 
         if (proveedor != null && !proveedor.isBlank()) {
             try {
-                p.addValue(
-                        "proveedorId",
-                        Long.parseLong(proveedor)
-                );
+                p.addValue("proveedorId", Long.parseLong(proveedor));
             } catch (NumberFormatException e) {
                 throw error(
                         HttpStatus.BAD_REQUEST,
@@ -1095,15 +868,10 @@ public class EgresosServicio {
                 );
             }
 
-            where.append(
-                    " AND e.proveedor_id = :proveedorId "
-            );
+            where.append(" AND e.proveedor_id = :proveedorId ");
         }
 
-        for (String campo : List.of(
-                "fechaDesde",
-                "fechaHasta"
-        )) {
+        for (String campo : List.of("fechaDesde", "fechaHasta")) {
 
             String valor = filtros.get(campo);
 
@@ -1112,10 +880,7 @@ public class EgresosServicio {
             }
 
             try {
-                p.addValue(
-                        campo,
-                        LocalDate.parse(valor)
-                );
+                p.addValue(campo, LocalDate.parse(valor));
             } catch (Exception e) {
                 throw error(
                         HttpStatus.BAD_REQUEST,
@@ -1159,10 +924,7 @@ public class EgresosServicio {
                     """);
         }
 
-        return new FiltroSql(
-                where.toString(),
-                p
-        );
+        return new FiltroSql(where.toString(), p);
     }
 
     private void agregarFiltro(
@@ -1176,10 +938,7 @@ public class EgresosServicio {
         String valor = filtros.get(nombre);
 
         if (valor != null && !valor.isBlank()) {
-            where.append(
-                    " AND " + columna + " = :" + nombre + " "
-            );
-
+            where.append(" AND " + columna + " = :" + nombre + " ");
             p.addValue(nombre, valor);
         }
     }
@@ -1190,29 +949,18 @@ public class EgresosServicio {
 
     @Transactional(readOnly = true)
     public Pagina listar(
-            Jwt jwt,
+            UsuarioAutenticado usuario,
             Map<String, String> filtros
     ) {
 
-        Long empresaId = acceso(jwt).empresaId();
+        Long empresaId = acceso(usuario).empresaId();
 
-        FiltroSql filtro = filtrar(
-                empresaId, filtros
-        );
+        FiltroSql filtro = filtrar(empresaId, filtros);
 
-        int pagina = entero(
-                filtros.get("page"), 0
-        );
+        int pagina = entero(filtros.get("page"), 0);
+        int tamano = entero(filtros.get("size"), 20);
 
-        int tamano = entero(
-                filtros.get("size"), 20
-        );
-
-        if (
-                pagina < 0
-                        || tamano < 1
-                        || tamano > 100
-        ) {
+        if (pagina < 0 || tamano < 1 || tamano > 100) {
             throw error(
                     HttpStatus.BAD_REQUEST,
                     "Paginación inválida."
@@ -1220,27 +968,18 @@ public class EgresosServicio {
         }
 
         Long cantidad = jdbc.queryForObject(
-                "SELECT COUNT(*) " +
-                        ORIGEN +
-                        filtro.condiciones(),
+                "SELECT COUNT(*) " + ORIGEN + filtro.condiciones(),
                 filtro.parametros(),
                 Long.class
         );
 
         long total = cantidad == null ? 0 : cantidad;
-
-        long desplazamiento =
-                (long) pagina * tamano;
+        long desplazamiento = (long) pagina * tamano;
 
         MapSqlParameterSource p =
-                new MapSqlParameterSource(
-                        filtro.parametros().getValues()
-                )
+                new MapSqlParameterSource(filtro.parametros().getValues())
                         .addValue("limite", tamano)
-                        .addValue(
-                                "desplazamiento",
-                                desplazamiento
-                        );
+                        .addValue("desplazamiento", desplazamiento);
 
         List<Registro> registros = jdbc.query(
                 CAMPOS + ORIGEN +
@@ -1254,23 +993,12 @@ public class EgresosServicio {
                 this::mapear
         );
 
-        int paginas = (int) Math.ceil(
-                total / (double) tamano
-        );
+        int paginas = (int) Math.ceil(total / (double) tamano);
 
-        return new Pagina(
-                registros,
-                pagina,
-                tamano,
-                total,
-                paginas
-        );
+        return new Pagina(registros, pagina, tamano, total, paginas);
     }
 
-    private int entero(
-            String texto,
-            int predeterminado
-    ) {
+    private int entero(String texto, int predeterminado) {
 
         if (texto == null || texto.isBlank()) {
             return predeterminado;
@@ -1292,12 +1020,10 @@ public class EgresosServicio {
 
     @Transactional(readOnly = true)
     public Resumen resumen(
-            Jwt jwt,
+            UsuarioAutenticado usuario,
             Map<String, String> filtros
     ) {
-        return resumenInterno(
-                acceso(jwt).empresaId(), filtros
-        );
+        return resumenInterno(acceso(usuario).empresaId(), filtros);
     }
 
     private Resumen resumenInterno(
@@ -1305,9 +1031,7 @@ public class EgresosServicio {
             Map<String, String> filtros
     ) {
 
-        FiltroSql filtro = filtrar(
-                empresaId, filtros
-        );
+        FiltroSql filtro = filtrar(empresaId, filtros);
 
         String sql = """
                 SELECT
@@ -1375,20 +1099,16 @@ public class EgresosServicio {
 
     @Transactional(readOnly = true)
     public Reporte reporte(
-            Jwt jwt,
+            UsuarioAutenticado usuario,
             Map<String, String> filtros
     ) {
 
-        Long empresaId = acceso(jwt).empresaId();
+        Long empresaId = acceso(usuario).empresaId();
 
-        FiltroSql filtro = filtrar(
-                empresaId, filtros
-        );
+        FiltroSql filtro = filtrar(empresaId, filtros);
 
         MapSqlParameterSource p =
-                new MapSqlParameterSource(
-                        filtro.parametros().getValues()
-                );
+                new MapSqlParameterSource(filtro.parametros().getValues());
 
         List<Registro> registros = jdbc.query(
                 CAMPOS + ORIGEN +
@@ -1408,9 +1128,6 @@ public class EgresosServicio {
             );
         }
 
-        return new Reporte(
-                registros,
-                resumenInterno(empresaId, filtros)
-        );
+        return new Reporte(registros, resumenInterno(empresaId, filtros));
     }
 }

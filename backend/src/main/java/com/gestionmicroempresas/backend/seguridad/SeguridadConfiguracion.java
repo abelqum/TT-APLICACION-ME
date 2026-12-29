@@ -1,4 +1,3 @@
-
 package com.gestionmicroempresas.backend.seguridad;
 
 import com.gestionmicroempresas.backend.servicios.TokenServicio;
@@ -6,10 +5,12 @@ import com.gestionmicroempresas.backend.servicios.TokenServicio;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
 
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
@@ -29,7 +30,20 @@ import java.util.Arrays;
 import java.util.List;
 
 @Configuration
+@EnableMethodSecurity
 public class SeguridadConfiguracion {
+
+    private final List<String> origenesPermitidos;
+
+    public SeguridadConfiguracion(
+            @Value("${app.cors.origenes-permitidos}")
+            List<String> origenesPermitidos
+    ) {
+        this.origenesPermitidos = origenesPermitidos.stream()
+                .map(String::trim)
+                .filter(origen -> !origen.isBlank())
+                .toList();
+    }
 
     @Bean
     public PasswordEncoder codificadorContrasenas() {
@@ -77,7 +91,10 @@ public class SeguridadConfiguracion {
                         ).permitAll()
 
                         .requestMatchers(
-                                "/api/usuarios/empleados"
+                                "/api/usuarios/empleados/**",
+                                "/api/ingresos/**",
+                                "/api/egresos/**",
+                                "/api/proveedores/**"
                         ).hasRole("ADMIN")
 
                         .anyRequest().authenticated()
@@ -107,10 +124,6 @@ public class SeguridadConfiguracion {
     ) {
 
         String ruta = solicitud.getServletPath();
-
-        // Estas rutas no necesitan autenticar un JWT.
-        // Tambien deben funcionar si existe una
-        // cookie de sesion caducada.
 
         if (
                 ruta.equals("/api/autenticacion/csrf") ||
@@ -144,9 +157,7 @@ public class SeguridadConfiguracion {
         CorsConfiguration configuracion =
                 new CorsConfiguration();
 
-        configuracion.setAllowedOrigins(
-                List.of("http://localhost:3000")
-        );
+        configuracion.setAllowedOrigins(origenesPermitidos);
 
         configuracion.setAllowedMethods(
                 List.of(

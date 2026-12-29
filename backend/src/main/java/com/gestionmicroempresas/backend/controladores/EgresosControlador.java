@@ -1,7 +1,7 @@
-
 package com.gestionmicroempresas.backend.controladores;
 
 import com.gestionmicroempresas.backend.dto.DatosEgreso.*;
+import com.gestionmicroempresas.backend.seguridad.UsuarioAutenticado;
 import com.gestionmicroempresas.backend.servicios.EgresosServicio;
 
 import jakarta.validation.Valid;
@@ -9,7 +9,6 @@ import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.Map;
@@ -28,60 +27,60 @@ public class EgresosControlador {
 
     @PostMapping
     public ResponseEntity<Consulta> registrar(
-            @AuthenticationPrincipal Jwt jwt,
+            @AuthenticationPrincipal UsuarioAutenticado usuario,
             @Valid @RequestBody Solicitud datos
     ) {
         return ResponseEntity
                 .status(HttpStatus.CREATED)
-                .body(servicio.registrar(jwt, datos));
+                .body(servicio.registrar(usuario, datos));
     }
 
     @GetMapping
     public Pagina listar(
-            @AuthenticationPrincipal Jwt jwt,
+            @AuthenticationPrincipal UsuarioAutenticado usuario,
             @RequestParam Map<String, String> parametros
     ) {
-        return servicio.listar(jwt, parametros);
+        return servicio.listar(usuario, parametros);
     }
 
     @GetMapping("/resumen")
     public Resumen resumen(
-            @AuthenticationPrincipal Jwt jwt,
+            @AuthenticationPrincipal UsuarioAutenticado usuario,
             @RequestParam Map<String, String> parametros
     ) {
-        return servicio.resumen(jwt, parametros);
+        return servicio.resumen(usuario, parametros);
     }
 
     @GetMapping("/reporte")
     public Reporte reporte(
-            @AuthenticationPrincipal Jwt jwt,
+            @AuthenticationPrincipal UsuarioAutenticado usuario,
             @RequestParam Map<String, String> parametros
     ) {
-        return servicio.reporte(jwt, parametros);
+        return servicio.reporte(usuario, parametros);
     }
 
     @GetMapping("/{id}")
     public Consulta consultar(
-            @AuthenticationPrincipal Jwt jwt,
+            @AuthenticationPrincipal UsuarioAutenticado usuario,
             @PathVariable Long id
     ) {
-        return servicio.consultar(jwt, id);
+        return servicio.consultar(usuario, id);
     }
 
     @PutMapping("/{id}")
     public Consulta actualizar(
-            @AuthenticationPrincipal Jwt jwt,
+            @AuthenticationPrincipal UsuarioAutenticado usuario,
             @PathVariable Long id,
             @Valid @RequestBody Solicitud datos
     ) {
-        return servicio.actualizar(jwt, id, datos);
+        return servicio.actualizar(usuario, id, datos);
     }
 
     @PostMapping("/{id}/cancelar")
     public Consulta cancelar(
-            @AuthenticationPrincipal Jwt jwt,
+            @AuthenticationPrincipal UsuarioAutenticado usuario,
             @PathVariable Long id
     ) {
-        return servicio.cancelar(jwt, id);
+        return servicio.cancelar(usuario, id);
     }
 }

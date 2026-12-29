@@ -1,17 +1,15 @@
-
 package com.gestionmicroempresas.backend.servicios;
 
 import com.gestionmicroempresas.backend.dto.RespuestaCliente;
 import com.gestionmicroempresas.backend.dto.SolicitudCliente;
 import com.gestionmicroempresas.backend.entidades.Cliente;
 import com.gestionmicroempresas.backend.entidades.Empresa;
-import com.gestionmicroempresas.backend.entidades.Usuario;
 import com.gestionmicroempresas.backend.repositorios.ClienteRepositorio;
+import com.gestionmicroempresas.backend.seguridad.UsuarioAutenticado;
 
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
-import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
@@ -34,14 +32,12 @@ public class ClientesServicio {
 
     @Transactional
     public RespuestaCliente registrarCliente(
-            Jwt jwt,
+            UsuarioAutenticado usuario,
             SolicitudCliente solicitud
     ) {
 
-        Usuario usuario =
-                contextoEmpresaServicio.obtenerUsuario(jwt);
-
-        Empresa empresa = usuario.getEmpresa();
+        Empresa empresa =
+                contextoEmpresaServicio.obtenerReferenciaEmpresa(usuario);
 
         String nombre = solicitud.nombre().trim();
 
@@ -78,14 +74,14 @@ public class ClientesServicio {
 
     @Transactional(readOnly = true)
     public Page<RespuestaCliente> listarClientes(
-            Jwt jwt,
+            UsuarioAutenticado usuario,
             String buscar,
             int pagina,
             int tamano
     ) {
 
-        Usuario usuario =
-                contextoEmpresaServicio.obtenerUsuario(jwt);
+        Long empresaId =
+                contextoEmpresaServicio.obtenerEmpresaId(usuario);
 
         if (pagina < 0 || tamano < 1 || tamano > 100) {
             throw new ResponseStatusException(
@@ -93,8 +89,6 @@ public class ClientesServicio {
                     "Los parámetros de paginación no son válidos."
             );
         }
-
-        Long empresaId = usuario.getEmpresa().getId();
 
         String filtro = buscar == null
                 ? ""

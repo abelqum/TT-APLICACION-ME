@@ -9,7 +9,7 @@ import com.gestionmicroempresas.backend.excepciones.CredencialesInvalidasExcepci
 import com.gestionmicroempresas.backend.repositorios.UsuarioRepositorio;
 
 import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.security.oauth2.jwt.Jwt;
+import com.gestionmicroempresas.backend.seguridad.UsuarioAutenticado;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -63,34 +63,26 @@ public class AutenticacionServicio {
     }
 
     @Transactional(readOnly = true)
-    public RespuestaSesion obtenerSesionActual(Jwt jwt) {
+    public RespuestaSesion obtenerSesionActual(
+            UsuarioAutenticado usuario
+    ) {
 
-        Long usuarioId;
-        Long empresaId;
-
-        try {
-            usuarioId = Long.valueOf(jwt.getSubject());
-
-            Number empresaClaim = jwt.getClaim("empresaId");
-
-            if (empresaClaim == null) {
-                throw new IllegalArgumentException();
-            }
-
-            empresaId = empresaClaim.longValue();
-
-        } catch (IllegalArgumentException excepcion) {
+        if (usuario == null) {
             throw new CredencialesInvalidasExcepcion();
         }
 
-        Usuario usuario = usuarioRepositorio
-                .findByIdAndEmpresa_Id(usuarioId, empresaId)
-                .orElseThrow(CredencialesInvalidasExcepcion::new);
-
-        verificarUsuarioHabilitado(usuario);
-
-        return RespuestaSesion.desdeUsuario(usuario);
+        return new RespuestaSesion(
+                usuario.id(),
+                usuario.nombre(),
+                usuario.correo(),
+                usuario.rol().name(),
+                new RespuestaSesion.EmpresaResumen(
+                        usuario.empresaId(),
+                        usuario.nombreEmpresa()
+                )
+        );
     }
+
 
     private void verificarUsuarioHabilitado(Usuario usuario) {
 
